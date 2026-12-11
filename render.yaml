@@ -1,0 +1,38 @@
+# ระบบอาคารสถานที่ โรงเรียนอนุบาลเคหะบางพลี (๑๐ ปี สปช.)
+# เว็บฟรี + PostgreSQL ฟรีในภูมิภาคสิงคโปร์ (ใกล้ประเทศไทย)
+# ข้อจำกัดของแผนฟรี: เว็บจะหลับหลังไม่มีผู้ใช้ 15 นาที และฐานข้อมูลฟรีหมดอายุใน 30 วัน
+databases:
+  - name: bangphli-facility-db
+    plan: free
+    region: singapore
+    databaseName: bangphli_facility
+    user: bangphli_facility
+
+services:
+  - type: web
+    name: bangphli-facility
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22.16.0"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bangphli-facility-db
+          property: connectionString
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_SESSION_SECRET
+        generateValue: true
+      - key: LINE_CHANNEL_ACCESS_TOKEN
+        sync: false
+      - key: LINE_TARGET_ID
+        sync: false
+      - key: LINE_CHANNEL_SECRET
+        sync: false
+      - key: APP_BASE_URL
+        sync: false

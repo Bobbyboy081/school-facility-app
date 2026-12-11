@@ -1,0 +1,19 @@
+{
+  "name": "bangphli-school-facility",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ระบบแจ้งซ่อมและขอเตรียมสถานที่ โรงเรียนอนุบาลเคหะบางพลี (๑๐ ปี สปช.)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test tests/"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.16.3"
+  }
+}

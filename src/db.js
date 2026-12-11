@@ -1,0 +1,290 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import fs from "node:fs";
+import path from "node:path";
+import { bangkokYear } from "./util.js";
+
+const context = new AsyncLocalStorage();
+
+function placeholders(sql) {
+  let index = 0;
+  const text = sql.replace(/\?/g, () => `$${++index}`);
+  return text;
+}
+
+export async function openDatabase(options = {}) {
+  const hasExplicit = Object.prototype.hasOwnProperty.call(options, "databaseUrl");
+  const databaseUrl = hasExplicit ? options.databaseUrl : process.env.DATABASE_URL;
+  if (databaseUrl) return openPostgres(databaseUrl);
+  const sqlitePath = options.sqlitePath || path.join(process.cwd(), "data", "school.sqlite");
+  return openSqlite(sqlitePath);
+}
+
+async function openSqlite(sqlitePath) {
+  let DatabaseSync;
+  try {
+    ({ DatabaseSync } = await import("node:sqlite"));
+  } catch (error) {
+    const wrapped = new Error(
+      "ไม่สามารถเปิด SQLite ได้ ใช้ Node.js 22.13 ขึ้นไป หรือกำหนด DATABASE_URL สำหรับ PostgreSQL",
+    );
+    wrapped.cause = error;
+    throw wrapped;
+  }
+  if (sqlitePath !== ":memory:") {
+    fs.mkdirSync(path.dirname(sqlitePath), { recursive: true });
+  }
+  const raw = new DatabaseSync(sqlitePath);
+  raw.exec("PRAGMA foreign_keys = ON");
+  raw.exec("PRAGMA busy_timeout = 5000");
+  if (sqlitePath !== ":memory:") raw.exec("PRAGMA journal_mode = WAL");
+  return createSqliteDb(raw, sqlitePath);
+}
+
+function createSqliteDb(raw, sqlitePath) {
+  let chain = Promise.resolve();
+  const enqueue = (fn) => {
+    const run = chain.then(fn, fn);
+    chain = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  };
+  const db = {
+    driver: "sqlite",
+    sqlitePath,
+    async all(sql, params = []) {
+      const exec = () => raw.prepare(sql).all(...params);
+      if (context.getStore()?.tx) return exec();
+      return enqueue(exec);
+    },
+    async get(sql, params = []) {
+      const rows = await this.all(sql, params);
+      return rows[0] || null;
+    },
+    async run(sql, params = []) {
+      const exec = () => raw.prepare(sql).run(...params);
+      if (context.getStore()?.tx) return exec();
+      return enqueue(exec);
+    },
+    async transaction(fn) {
+      if (context.getStore()?.tx) return fn();
+      return enqueue(() =>
+        context.run({ tx: true }, async () => {
+          raw.exec("BEGIN IMMEDIATE");
+          try {
+            const result = await fn();
+            raw.exec("COMMIT");
+            return result;
+          } catch (error) {
+            try {
+              raw.exec("ROLLBACK");
+            } catch {
+              /* already rolled back */
+            }
+            throw error;
+          }
+        }),
+      );
+    },
+    async close() {
+      await enqueue(() => raw.close());
+    },
+  };
+  return db;
+}
+
+async function openPostgres(connectionString) {
+  const pg = await import("pg");
+  const Pool = pg.default?.Pool || pg.Pool;
+  const pool = new Pool({
+    connectionString,
+    max: 4,
+    ssl: postgresSsl(connectionString),
+  });
+  pool.on("error", (error) => {
+    console.error("PostgreSQL pool error", error.message);
+  });
+  return {
+    driver: "postgres",
+    pool,
+    async all(sql, params = []) {
+      const client = context.getStore()?.client || pool;
+      const result = await client.query(placeholders(sql), params);
+      return result.rows;
+    },
+    async get(sql, params = []) {
+      const rows = await this.all(sql, params);
+      return rows[0] || null;
+    },
+    async run(sql, params = []) {
+      const client = context.getStore()?.client || pool;
+      return client.query(placeholders(sql), params);
+    },
+    async transaction(fn) {
+      if (context.getStore()?.client) return fn();
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const result = await context.run({ client, tx: true }, fn);
+        await client.query("COMMIT");
+        return result;
+      } catch (error) {
+        try {
+          await client.query("ROLLBACK");
+        } catch {
+          /* ignore */
+        }
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+    async close() {
+      await pool.end();
+    },
+  };
+}
+
+function postgresSsl(connectionString) {
+  try {
+    const url = new URL(connectionString);
+    const mode = url.searchParams.get("sslmode");
+    if (mode === "disable") return false;
+    if (mode === "require" || mode === "verify-ca" || mode === "verify-full" || mode === "no-verify") {
+      return { rejectUnauthorized: false };
+    }
+    if (url.hostname.endsWith(".render.com")) return { rejectUnauthorized: false };
+    return undefined;
+  } catch {
+    return /sslmode=require|render\.com/i.test(connectionString) ? { rejectUnauthorized: false } : undefined;
+  }
+}
+
+export async function migrate(db) {
+  const pk =
+    db.driver === "postgres"
+      ? "INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY"
+      : "INTEGER PRIMARY KEY AUTOINCREMENT";
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS counters (
+      name TEXT PRIMARY KEY,
+      value INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS repairs (
+      id ${pk},
+      code TEXT NOT NULL UNIQUE,
+      location_mode TEXT NOT NULL,
+      grade TEXT NOT NULL DEFAULT '',
+      room TEXT NOT NULL DEFAULT '',
+      common_area TEXT NOT NULL DEFAULT '',
+      custom_location TEXT NOT NULL DEFAULT '',
+      location_label TEXT NOT NULL,
+      category_key TEXT NOT NULL,
+      category_label TEXT NOT NULL,
+      item_choice TEXT NOT NULL,
+      item_label TEXT NOT NULL,
+      reporter_name TEXT NOT NULL,
+      contact TEXT NOT NULL DEFAULT '',
+      urgency TEXT NOT NULL,
+      description TEXT NOT NULL,
+      status TEXT NOT NULL,
+      assignee TEXT NOT NULL DEFAULT '',
+      admin_notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      created_on TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS events (
+      id ${pk},
+      code TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      venue TEXT NOT NULL,
+      custom_venue TEXT NOT NULL DEFAULT '',
+      venue_label TEXT NOT NULL,
+      event_date TEXT NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      ready_at TEXT NOT NULL,
+      teacher_name TEXT NOT NULL,
+      contact TEXT NOT NULL,
+      extra_items TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL,
+      assignee TEXT NOT NULL DEFAULT '',
+      admin_notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS event_items (
+      id ${pk},
+      event_id INTEGER NOT NULL,
+      group_name TEXT NOT NULL,
+      item_key TEXT NOT NULL,
+      label TEXT NOT NULL,
+      quantity INTEGER NOT NULL,
+      option_value TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT ''
+    )`,
+    `CREATE TABLE IF NOT EXISTS photos (
+      id ${pk},
+      entity_type TEXT NOT NULL,
+      entity_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      mime TEXT NOT NULL,
+      data TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS status_logs (
+      id ${pk},
+      entity_type TEXT NOT NULL,
+      entity_id INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      actor TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS line_sources (
+      id ${pk},
+      source_type TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      preview TEXT NOT NULL DEFAULT '',
+      received_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_repairs_status ON repairs(status)`,
+    `CREATE INDEX IF NOT EXISTS idx_repairs_created ON repairs(created_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_events_date ON events(event_date)`,
+    `CREATE INDEX IF NOT EXISTS idx_events_venue ON events(venue, event_date)`,
+    `CREATE INDEX IF NOT EXISTS idx_photos_entity ON photos(entity_type, entity_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_logs_entity ON status_logs(entity_type, entity_id)`,
+  ];
+  for (const statement of statements) {
+    await db.run(statement);
+  }
+}
+
+export async function getSetting(db, key) {
+  const row = await db.get("SELECT value FROM settings WHERE key = ?", [key]);
+  return row ? row.value : null;
+}
+
+export async function setSetting(db, key, value) {
+  const existing = await db.get("SELECT key FROM settings WHERE key = ?", [key]);
+  if (existing) await db.run("UPDATE settings SET value = ? WHERE key = ?", [value, key]);
+  else await db.run("INSERT INTO settings(key, value) VALUES (?, ?)", [key, value]);
+}
+
+export async function nextCode(db, prefix, now = new Date()) {
+  const year = bangkokYear(now);
+  const name = `${prefix}-${year}`;
+  return db.transaction(async () => {
+    const row = await db.get("SELECT value FROM counters WHERE name = ?", [name]);
+    const value = (row ? Number(row.value) : 0) + 1;
+    if (row) await db.run("UPDATE counters SET value = ? WHERE name = ?", [value, name]);
+    else await db.run("INSERT INTO counters(name, value) VALUES (?, ?)", [name, value]);
+    return `${prefix}-${year}-${String(value).padStart(4, "0")}`;
+  });
+}
