@@ -1,16 +1,18 @@
-# ระบบอาคารสถานที่ โรงเรียนอนุบาลเคหะบางพลี (๑๐ ปี สปช.)
-# เว็บฟรี + PostgreSQL ฟรีในภูมิภาคสิงคโปร์ (ใกล้ประเทศไทย)
-# ข้อจำกัดของแผนฟรี: เว็บจะหลับหลังไม่มีผู้ใช้ 15 นาที และฐานข้อมูลฟรีหมดอายุใน 30 วัน
+# Render Blueprint: school maintenance and event setup app
+# Web service + free PostgreSQL in Singapore.
+# Note: free Render Postgres expires 30 days after creation; back up the data before then.
+# ADMIN_PASSWORD is intentionally unset: the app defaults to admin1234 and prompts to change it in the settings page.
+# LINE settings can be entered in the admin settings page (or set LINE_* env vars in the Render dashboard).
 databases:
   - name: bangphli-facility-db
     plan: free
     region: singapore
-    databaseName: bangphli_facility
-    user: bangphli_facility
+    databaseName: bangphli_facility_db
+    user: bangphli_facility_db_user
 
 services:
   - type: web
-    name: bangphli-facility
+    name: school-facility-app
     runtime: node
     plan: free
     region: singapore
@@ -24,15 +26,5 @@ services:
         fromDatabase:
           name: bangphli-facility-db
           property: connectionString
-      - key: ADMIN_PASSWORD
-        sync: false
       - key: ADMIN_SESSION_SECRET
         generateValue: true
-      - key: LINE_CHANNEL_ACCESS_TOKEN
-        sync: false
-      - key: LINE_TARGET_ID
-        sync: false
-      - key: LINE_CHANNEL_SECRET
-        sync: false
-      - key: APP_BASE_URL
-        sync: false
