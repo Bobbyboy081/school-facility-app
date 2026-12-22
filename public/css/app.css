@@ -587,3 +587,13 @@ body.mode-print .toast { display: none; }
   }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 }
+
+/* Reversible staff-only removal. */
+.btn.ghost.trash-action {
+  color: var(--danger);
+  border-color: #f4c4ce;
+  background: #fff;
+  min-height: 44px;
+  margin-top: 8px;
+}
+.btn.ghost.trash-action:hover { background: #fff1f2; }

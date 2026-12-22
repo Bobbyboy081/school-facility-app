@@ -219,6 +219,10 @@ export async function migrate(db) {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS trashed_jobs (
+      code TEXT PRIMARY KEY,
+      deleted_at TEXT NOT NULL
+    )`,
     `CREATE TABLE IF NOT EXISTS event_items (
       id ${pk},
       event_id INTEGER NOT NULL,

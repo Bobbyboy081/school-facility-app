@@ -37,6 +37,7 @@ import {
   useLatestLineSource,
 } from "./line.js";
 import { addRepairPhoto, createRepair, getRepairByCode, listRepairs, repairRowsForCsv, updateRepair } from "./repairs.js";
+import { listTrash, moveToTrash, restoreFromTrash } from "./trash.js";
 import { seedDemo } from "./seed.js";
 import { HttpError, bangkokMonthRange, bangkokToday, codePattern, toCsv } from "./util.js";
 
@@ -179,6 +180,27 @@ export async function createApp(options = {}) {
     res.setHeader("Set-Cookie", sessionCookie(secret, version, req));
     res.json({ ok: true, mustChangePassword: await mustChangePassword(db, config) });
   }));
+
+  app.get("/api/admin/trash", wrap(async (req, res) => {
+    await requireAdmin(db, config, req);
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await listTrash(db, queryOf(req)));
+  }));
+
+  for (const [kind, check] of [["repairs", assertRepairCode], ["events", assertEventCode]]) {
+    app.post(`/api/admin/${kind}/:code/trash`, wrap(async (req, res) => {
+      assertSameOrigin(req);
+      await requireAdmin(db, config, req);
+      check(req.params.code);
+      res.json(await moveToTrash(db, kind, req.params.code));
+    }));
+    app.post(`/api/admin/${kind}/:code/restore`, wrap(async (req, res) => {
+      assertSameOrigin(req);
+      await requireAdmin(db, config, req);
+      check(req.params.code);
+      res.json(await restoreFromTrash(db, kind, req.params.code));
+    }));
+  }
 
   app.get("/api/admin/dashboard", wrap(async (req, res) => {
     await requireAdmin(db, config, req);
@@ -411,24 +433,24 @@ function sendCsv(res, filename, headers, rows) {
 async function dashboard(db) {
   const today = bangkokToday();
   const month = bangkokMonthRange();
-  const openRepairs = await db.get("SELECT COUNT(*) AS n FROM repairs WHERE status != 'done'");
-  const urgentRepairs = await db.get("SELECT COUNT(*) AS n FROM repairs WHERE status != 'done' AND urgency = 'high'");
+  const openRepairs = await db.get("SELECT COUNT(*) AS n FROM repairs WHERE NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = repairs.code) AND status != 'done'");
+  const urgentRepairs = await db.get("SELECT COUNT(*) AS n FROM repairs WHERE NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = repairs.code) AND status != 'done' AND urgency = 'high'");
   const upcomingEvents = await db.get(
-    "SELECT COUNT(*) AS n FROM events WHERE event_date >= ? AND status != 'cleared'",
+    "SELECT COUNT(*) AS n FROM events WHERE NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = events.code) AND event_date >= ? AND status != 'cleared'",
     [today],
   );
   const doneRepairs = await db.get(
-    "SELECT COUNT(*) AS n FROM repairs WHERE status = 'done' AND updated_at >= ? AND updated_at < ?",
+    "SELECT COUNT(*) AS n FROM repairs WHERE NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = repairs.code) AND status = 'done' AND updated_at >= ? AND updated_at < ?",
     [month.start, month.end],
   );
   const doneEvents = await db.get(
-    "SELECT COUNT(*) AS n FROM events WHERE status IN ('ready', 'cleared') AND updated_at >= ? AND updated_at < ?",
+    "SELECT COUNT(*) AS n FROM events WHERE NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = events.code) AND status IN ('ready', 'cleared') AND updated_at >= ? AND updated_at < ?",
     [month.start, month.end],
   );
   const recentRepairs = await listRepairs(db, { limit: 6 }, { admin: true });
   const upcoming = await db.all(
     `SELECT code, title, venue_label, event_date, start_time, end_time, status, teacher_name
-     FROM events WHERE event_date >= ? AND status != 'cleared'
+     FROM events WHERE NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = events.code) AND event_date >= ? AND status != 'cleared'
      ORDER BY event_date, start_time LIMIT 6`,
     [today],
   );

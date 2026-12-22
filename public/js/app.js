@@ -136,6 +136,7 @@ async function pageFor(path) {
   if (parts[0] === "admin" && parts[1] === "repairs" && parts[2]) return pageRepairDetail(parts[2], true);
   if (path === "/admin/events") return pageAdminEvents();
   if (parts[0] === "admin" && parts[1] === "events" && parts[2]) return pageEventDetail(parts[2], true);
+  if (path === "/admin/trash") return pageTrash();
   if (path === "/admin/settings") return pageSettings();
   if (parts[0] === "print" && parts[1] === "repair" && parts[2]) return pagePrintRepair(parts[2]);
   if (parts[0] === "print" && parts[1] === "event" && parts[2]) return pagePrintEvent(parts[2]);
@@ -532,6 +533,7 @@ async function pageRepairDetail(code, admin) {
             </form>
             <label class="field" style="margin-top:12px"><span>รูปหลังดำเนินงาน</span><input type="file" accept="image/*" data-upload="repairs" data-code="${esc(data.code)}"></label>
             <a class="btn ghost" data-nav href="/print/repair/${esc(data.code)}">เปิดใบงานสำหรับพิมพ์</a>
+            ${trashButton("repairs", data.code)}
           </div>`
           : `<p class="no-print"><a class="btn ghost" data-nav href="/print/repair/${esc(data.code)}">พิมพ์ใบงาน</a></p>`
       }
@@ -577,6 +579,7 @@ async function pageEventDetail(code, admin) {
             </form>
             <label class="field"><span>รูปหลังดำเนินงาน</span><input type="file" accept="image/*" data-upload="events" data-code="${esc(data.code)}"></label>
             <a class="btn ghost" data-nav href="/print/event/${esc(data.code)}">เปิดใบจัดสถานที่สำหรับพิมพ์</a>
+            ${trashButton("events", data.code)}
           </div>`
           : `<p class="no-print"><a class="btn ghost" data-nav href="/print/event/${esc(data.code)}">พิมพ์รายการ</a></p>`
       }
@@ -712,6 +715,7 @@ function repairAdminCard(item, cat) {
     <label class="field"><span>สถานะ</span>
       <select data-status-kind="repairs" data-status-code="${esc(item.code)}">${options(cat.repairStatuses, item.status)}</select>
     </label>
+    ${trashButton("repairs",item.code)}
   </article>`;
 }
 
@@ -738,11 +742,35 @@ async function pageAdminEvents() {
               <div class="list-top"><a data-nav href="/admin/events/${esc(item.code)}"><strong>${esc(item.title)}</strong></a>${badge(item.status, item.statusLabel)}</div>
               <div class="meta">${esc(item.code)} · ${esc(item.venueLabel)} · ${esc(thaiDate(item.eventDate))} ${esc(item.startTime)}–${esc(item.endTime)}</div>
               <label class="field"><span>สถานะ</span><select data-status-kind="events" data-status-code="${esc(item.code)}">${options(cat.eventStatuses, item.status)}</select></label>
+              ${trashButton("events",item.code)}
             </article>`,
             )
             .join("")
         : `<div class="card empty"><strong>ยังไม่มีคำขอจัดสถานที่</strong><p>เมื่อครูส่งคำขอ รายการและรายการอุปกรณ์จะมาแสดงที่นี่</p></div>`
     }</div>`;
+}
+
+function trashButton(kind, code) {
+  return `<button class="btn ghost small trash-action" type="button" data-action="trash-job" data-kind="${kind}" data-code="${esc(code)}">ย้ายลงถังขยะ</button>`;
+}
+
+async function pageTrash() {
+  if (!(await ensureAdmin())) return loginCard();
+  const offset = Math.max(0, Math.floor(Number(new URLSearchParams(location.search).get("offset")) || 0));
+  const data = await api(`/api/admin/trash?offset=${offset}`);
+  const prev = data.offset > 0 ? `<a class="btn ghost small" data-nav href="/admin/trash?offset=${Math.max(0,data.offset-data.limit)}">ก่อนหน้า</a>` : "";
+  const next = data.offset+data.limit < data.total ? `<a class="btn ghost small" data-nav href="/admin/trash?offset=${data.offset+data.limit}">ถัดไป</a>` : "";
+  return `${adminTabs("/admin/trash")}${banner()}
+    <h1>ถังขยะ</h1>
+    <p class="lead">ใบงานที่ส่งผิดหรือส่งซ้ำสามารถกู้คืนได้ ข้อมูลและรูปแนบจะยังอยู่ครบ</p>
+    <p class="meta">ทั้งหมด ${data.total} รายการ</p>
+    <div class="stack">${data.items.length ? data.items.map(item => `<article class="list-card">
+      <div class="list-top"><strong>${esc(item.code)}</strong><span class="meta">${item.kind === "repairs" ? "แจ้งซ่อม" : "จัดสถานที่"}</span></div>
+      <strong>${esc(item.title)}</strong><div>${esc(item.location)} · ${esc(item.reporter)}</div>
+      <p class="meta">ย้ายลงถังขยะเมื่อ ${esc(thaiDateTime(item.deletedAt))}</p>
+      <button class="btn ghost small" type="button" data-action="restore-job" data-kind="${esc(item.kind)}" data-code="${esc(item.code)}">กู้คืนใบงาน</button>
+    </article>`).join("") : `<div class="card empty"><strong>ไม่มีรายการในหน้านี้</strong><p>งานที่ย้ายลงถังขยะจะแสดงที่นี่</p></div>`}</div>
+    <div class="btn-row">${prev}${next}</div>`;
 }
 
 async function pageSettings() {
@@ -846,6 +874,7 @@ function adminTabs(active) {
     ["/admin", "ภาพรวม"],
     ["/admin/repairs", "แจ้งซ่อม"],
     ["/admin/events", "จัดสถานที่"],
+    ["/admin/trash", "ถังขยะ"],
     ["/admin/settings", "ตั้งค่า"],
   ];
   return `<nav class="admin-tabs" aria-label="เมนูผู้ดูแล">${tabs
@@ -1035,6 +1064,26 @@ async function runAction(button) {
   }
   if (action === "cal-day") {
     document.getElementById(`day-${button.dataset.date}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  if (action === "trash-job" || action === "restore-job") {
+    const { kind, code } = button.dataset;
+    if (!["repairs", "events"].includes(kind) || !/^(RP|EV)-\d{4}-\d{4}$/.test(code)) return;
+    const restoring = action === "restore-job";
+    const message = restoring
+      ? `กู้คืนใบงาน ${code} ใช่หรือไม่?${kind === "events" ? "\nงานจะกลับเข้าปฏิทิน โปรดตรวจสอบคิวสถานที่อีกครั้ง" : ""}`
+      : `ย้ายใบงาน ${code} ลงถังขยะใช่หรือไม่?\nรายการจะไม่แสดงบนหน้าติดตามหรือปฏิทิน แต่สามารถกู้คืนได้`;
+    if (!window.confirm(message)) return;
+    button.disabled = true;
+    try {
+      await api(`/api/admin/${kind}/${encodeURIComponent(code)}/${restoring ? "restore" : "trash"}`, {
+        method: "POST", body: "{}",
+      });
+      state.memoCurrent = null;
+      toast(restoring ? "กู้คืนใบงานแล้ว" : "ย้ายลงถังขยะแล้ว");
+      if (!restoring && pathNow() === `/admin/${kind}/${code}`) navigate(`/admin/${kind}`);
+      else await render();
+    } finally { button.disabled = false; }
     return;
   }
   if (action === "set-status") {

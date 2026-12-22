@@ -72,7 +72,7 @@ export async function createRepair(db, input, now = new Date()) {
 }
 
 export async function listRepairs(db, query, { admin = false } = {}) {
-  const where = [];
+  const where = ["NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = repairs.code)"];
   const params = [];
   const term = likeTerm(query.q);
   if (term) {
@@ -127,7 +127,7 @@ export async function listRepairs(db, query, { admin = false } = {}) {
 }
 
 export async function getRepairByCode(db, code, { admin = false } = {}) {
-  const row = await db.get(`SELECT ${REPAIR_COLUMNS} FROM repairs WHERE code = ?`, [code]);
+  const row = await db.get(`SELECT ${REPAIR_COLUMNS} FROM repairs WHERE code = ? AND NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = repairs.code)`, [code]);
   if (!row) throw new HttpError(404, "ไม่พบใบแจ้งซ่อม");
   return hydrateRepair(db, row, { admin });
 }
@@ -151,7 +151,7 @@ async function hydrateRepair(db, row, { admin }) {
 }
 
 export async function updateRepair(db, code, input, now = new Date()) {
-  const current = await db.get(`SELECT ${REPAIR_COLUMNS} FROM repairs WHERE code = ?`, [code]);
+  const current = await db.get(`SELECT ${REPAIR_COLUMNS} FROM repairs WHERE code = ? AND NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = repairs.code)`, [code]);
   if (!current) throw new HttpError(404, "ไม่พบใบแจ้งซ่อม");
   const patch = {};
   let nextStatus = current.status;
@@ -184,7 +184,7 @@ export async function updateRepair(db, code, input, now = new Date()) {
 }
 
 export async function addRepairPhoto(db, code, dataUrl, now = new Date()) {
-  const current = await db.get("SELECT id FROM repairs WHERE code = ?", [code]);
+  const current = await db.get("SELECT id FROM repairs WHERE code = ? AND NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = repairs.code)", [code]);
   if (!current) throw new HttpError(404, "ไม่พบใบแจ้งซ่อม");
   const [photo] = parsePhotos([dataUrl], { max: 1, field: "รูปหลังดำเนินงาน" });
   const count = await db.get(

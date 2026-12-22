@@ -67,7 +67,7 @@ export async function findConflicts(db, { venue, customVenue = "", eventDate, ex
   const rows = await db.all(
     `SELECT id, code, title, venue_label, event_date, start_time, end_time, teacher_name, status
      FROM events
-     WHERE event_date = ? AND venue = ? AND custom_venue = ? AND id <> ?
+     WHERE event_date = ? AND venue = ? AND custom_venue = ? AND id <> ? AND NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = events.code)
      ORDER BY start_time`,
     [eventDate, venue, customVenue || "", Number(excludeId) || 0],
   );
@@ -130,7 +130,7 @@ export async function createEvent(db, input, now = new Date()) {
 }
 
 export async function listEvents(db, query, { admin = false } = {}) {
-  const where = [];
+  const where = ["NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = events.code)"];
   const params = [];
   const term = likeTerm(query.q);
   if (term) {
@@ -180,7 +180,7 @@ export async function calendarEvents(db, from, to) {
   const end = parseDate(to, "วันสิ้นสุด");
   const rows = await db.all(
     `SELECT code, title, venue_label, event_date, start_time, end_time, status, teacher_name
-     FROM events WHERE event_date >= ? AND event_date <= ? ORDER BY event_date, start_time`,
+     FROM events WHERE event_date >= ? AND event_date <= ? AND NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = events.code) ORDER BY event_date, start_time`,
     [start, end],
   );
   return rows.map((row) => ({
@@ -197,7 +197,7 @@ export async function calendarEvents(db, from, to) {
 }
 
 export async function getEventByCode(db, code, { admin = false } = {}) {
-  const row = await db.get(`SELECT ${EVENT_COLUMNS} FROM events WHERE code = ?`, [code]);
+  const row = await db.get(`SELECT ${EVENT_COLUMNS} FROM events WHERE code = ? AND NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = events.code)`, [code]);
   if (!row) throw new HttpError(404, "ไม่พบคำขอจัดสถานที่");
   return hydrateEvent(db, row, { admin });
 }
@@ -225,7 +225,7 @@ async function hydrateEvent(db, row, { admin }) {
 }
 
 export async function updateEvent(db, code, input, now = new Date()) {
-  const current = await db.get(`SELECT ${EVENT_COLUMNS} FROM events WHERE code = ?`, [code]);
+  const current = await db.get(`SELECT ${EVENT_COLUMNS} FROM events WHERE code = ? AND NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = events.code)`, [code]);
   if (!current) throw new HttpError(404, "ไม่พบคำขอจัดสถานที่");
   const patch = {};
   if (input.status != null && input.status !== "") {
@@ -256,7 +256,7 @@ export async function updateEvent(db, code, input, now = new Date()) {
 }
 
 export async function addEventPhoto(db, code, dataUrl, now = new Date()) {
-  const current = await db.get("SELECT id FROM events WHERE code = ?", [code]);
+  const current = await db.get("SELECT id FROM events WHERE code = ? AND NOT EXISTS (SELECT 1 FROM trashed_jobs t WHERE t.code = events.code)", [code]);
   if (!current) throw new HttpError(404, "ไม่พบคำขอจัดสถานที่");
   const [photo] = parsePhotos([dataUrl], { max: 1, field: "รูปหลังดำเนินงาน" });
   const count = await db.get(
