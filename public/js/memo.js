@@ -104,7 +104,7 @@ function documentXml(kind,data,photos) {
   const code=String(data.code||"");
   if (!(isRepair?/^RP-\d{4}-\d{4}$/:/^EV-\d{4}-\d{4}$/).test(code)) throw new Error("เลขที่ใบงานไม่ถูกต้อง");
   const name=text(isRepair?data.reporterName:data.teacherName);
-  const subject=isRepair?"ขอแจ้งซ่อมอาคารสถานที่และครุภัณฑ์":"ขอความอนุเคราะห์เตรียมสถานที่จัดงาน";
+  const subject=isRepair?`ขอแจ้งซ่อมอาคารสถานที่และครุภัณฑ์${text(data.locationLabel,"")?" "+text(data.locationLabel,""):""}`:"ขอความอนุเคราะห์เตรียมสถานที่จัดงาน";
   const parts=[
     head(),
     p(run("ส่วนราชการ  ",true)+run(SCHOOL),{border:true}),
