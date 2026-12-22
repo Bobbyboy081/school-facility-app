@@ -1,4 +1,5 @@
 import { compressImage } from "./compress.js";
+import { schoolLogo, downloadMemo } from "./memo.js";
 import { badge, esc, photoKindLabel, safeImage, thaiDate, thaiDateTime, thaiReady, urgencyBadge } from "./ui.js";
 
 const NAV = [
@@ -23,6 +24,7 @@ const state = {
   busy: false,
   cal: currentMonth(),
   lineResult: null,
+  memoCurrent: null,
 };
 
 let renderToken = 0;
@@ -72,6 +74,8 @@ function currentMonth() {
 
 function boot() {
   restoreDrafts();
+  const favicon = document.querySelector?.('link[rel="icon"]');
+  if (favicon) { favicon.href = schoolLogo; favicon.type = "image/png"; }
   document.body.addEventListener("click", onClick);
   document.body.addEventListener("input", onField);
   document.body.addEventListener("change", onField);
@@ -148,7 +152,7 @@ function headerHtml(path) {
     : `<a data-nav class="staff-link" href="/admin">เจ้าหน้าที่</a>`;
   return `<div class="topbar-inner">
     <a class="brand" data-nav href="/">
-      <span class="brand-mark" aria-hidden="true">${iconBuilding()}</span>
+      <span class="brand-mark" aria-hidden="true"><img src="${schoolLogo}" alt="" width="44" height="44"></span>
       <span><strong>โรงเรียนอนุบาลเคหะบางพลี</strong><span>(๑๐ ปี สปช.) · ระบบอาคารสถานที่</span></span>
     </a>
     <div class="top-actions">${staff}</div>
@@ -273,6 +277,13 @@ function repairStepReview(repair, category) {
     ${photoDrafts(repair.photos, "repair")}`;
 }
 
+function memoButton(kind, code, block = false) {
+  return `<button class="btn ${block ? "block" : "ghost"}" type="button" data-action="download-memo" data-kind="${kind}" data-code="${esc(code)}">ดาวน์โหลดบันทึกข้อความ Word (.docx)</button>`;
+}
+async function autoMemo(kind, data) {
+  try { await downloadMemo(kind, data); }
+  catch { toast("ส่งเรื่องสำเร็จแล้ว กรุณากดปุ่มดาวน์โหลด Word อีกครั้ง"); }
+}
 function successRepair(data) {
   return `<section class="card">
       <h1>ส่งเรื่องเรียบร้อยแล้ว</h1>
@@ -283,6 +294,8 @@ function successRepair(data) {
         <button class="btn ghost" type="button" data-action="copy" data-value="${esc(data.code)}">คัดลอกเลขที่</button>
         <a class="btn" data-nav href="/track/${esc(data.code)}">ดูสถานะใบงาน</a>
       </div>
+      <p class="help">ระบบสร้างบันทึกข้อความ Word จากข้อมูลที่ส่งแล้ว หากดาวน์โหลดไม่เริ่ม ให้กดปุ่มด้านล่าง</p>
+      ${memoButton("repair", data.code, true)}
       <p><button class="btn ghost" type="button" data-action="another-repair">แจ้งซ่อมรายการใหม่</button></p>
     </section>`;
 }
@@ -399,6 +412,8 @@ function successEvent(data) {
       <button class="btn ghost" type="button" data-action="copy" data-value="${esc(data.code)}">คัดลอกเลขที่</button>
       <a class="btn" data-nav href="/events/${esc(data.code)}">ดูสถานะคำขอ</a>
     </div>
+    <p class="help">ระบบสร้างบันทึกข้อความ Word จากข้อมูลที่ส่งแล้ว หากดาวน์โหลดไม่เริ่ม ให้กดปุ่มด้านล่าง</p>
+    ${memoButton("event", data.code, true)}
     <p><a data-nav href="/calendar">เปิดปฏิทินการใช้สถานที่</a></p>
     <p><button class="btn ghost" type="button" data-action="another-event">ส่งคำขอใหม่</button></p>
   </section>`;
@@ -480,6 +495,7 @@ async function pageRepairDetail(code, admin) {
   if (!/^RP-\d{4}-\d{4}$/.test(code)) return notFound("เลขที่ใบแจ้งซ่อมไม่ถูกต้อง");
   if (admin && !(await ensureAdmin())) return loginCard();
   const data = admin ? await api(`/api/admin/repairs/${code}`) : await api(`/api/repairs/${code}`);
+  state.memoCurrent = { kind: "repair", data };
   const cat = admin ? await catalog() : null;
   return `${admin ? adminTabs("/admin/repairs") : ""}
     <article class="card">
@@ -498,6 +514,7 @@ async function pageRepairDetail(code, admin) {
         )
         .join("")}</ol>
       ${gallery(data.photos)}
+      <div class="no-print memo-actions">${memoButton("repair", data.code)}</div>
       ${
         admin
           ? `<div class="no-print">
@@ -525,6 +542,7 @@ async function pageEventDetail(code, admin) {
   if (!/^EV-\d{4}-\d{4}$/.test(code)) return notFound("เลขที่คำขอไม่ถูกต้อง");
   if (admin && !(await ensureAdmin())) return loginCard();
   const data = admin ? await api(`/api/admin/events/${code}`) : await api(`/api/events/${code}`);
+  state.memoCurrent = { kind: "event", data };
   const cat = admin ? await catalog() : null;
   return `${admin ? adminTabs("/admin/events") : ""}
     <article class="card">
@@ -541,6 +559,7 @@ async function pageEventDetail(code, admin) {
         .map((item) => `<li><strong>${esc(item.statusLabel)}</strong><div class="meta">${esc(thaiDateTime(item.createdAt))}</div></li>`)
         .join("")}</ol>
       ${gallery(data.photos)}
+      <div class="no-print memo-actions">${memoButton("event", data.code)}</div>
       ${
         admin
           ? `<div class="no-print">
@@ -966,6 +985,14 @@ async function runAction(button) {
     await render();
     return;
   }
+  if (action === "download-memo") {
+    const { kind, code } = button.dataset;
+    if (!["repair", "event"].includes(kind)) return;
+    const cached = state.memoCurrent;
+    const data = cached?.kind === kind && cached.data.code === code ? cached.data : await api(`/api/${kind === "repair" ? "repairs" : "events"}/${encodeURIComponent(code)}`);
+    await downloadMemo(kind, data);
+    return;
+  }
   if (action === "copy") {
     try {
       await navigator.clipboard.writeText(button.dataset.value);
@@ -1213,6 +1240,7 @@ async function advanceRepair() {
       }),
     });
     state.repairSuccess = result;
+    state.memoCurrent = { kind: "repair", data: result };
     state.repair = defaultRepair();
     state.repairStep = 1;
     sessionStorage.removeItem("repairDraft");
@@ -1221,6 +1249,7 @@ async function advanceRepair() {
   } finally {
     state.busy = false;
     await render();
+    if (state.repairSuccess) await autoMemo("repair", state.repairSuccess);
   }
 }
 
@@ -1274,6 +1303,7 @@ async function advanceEvent() {
       }),
     });
     state.eventSuccess = result;
+    state.memoCurrent = { kind: "event", data: result };
     state.event = defaultEvent();
     state.eventStep = 1;
     state.conflicts = [];
@@ -1287,6 +1317,7 @@ async function advanceEvent() {
   } finally {
     state.busy = false;
     await render();
+    if (state.eventSuccess) await autoMemo("event", state.eventSuccess);
   }
 }
 
