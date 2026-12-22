@@ -52,7 +52,53 @@ function opinion(role) {
     + p(run("............................................................................................................"),{keep:true})
     + signature("",role);
 }
-function documentXml(kind,data) {
+function submittedPhotos(kind, data) {
+  return (Array.isArray(data.photos) ? data.photos : []).filter(photo =>
+    !photo.kind || photo.kind === (kind === "repair" ? "before" : "layout"));
+}
+function readPhoto(photo, index) {
+  const match = /^data:image\/(jpeg|jpg|png);base64,([A-Za-z0-9+/=\r\n]+)$/.exec(String(photo.url || photo.dataUrl || ""));
+  if (!match) throw new Error("รูปแนบไม่สามารถเปิดได้ กรุณาลองดาวน์โหลดอีกครั้ง");
+  const type = match[1] === "png" ? "png" : "jpeg", buf = from64(match[2]);
+  const v = new DataView(buf.buffer,buf.byteOffset,buf.byteLength);
+  let w=0,h=0;
+  if(type==="png" && buf.length>=24 && v.getUint32(0)===0x89504e47) { w=v.getUint32(16);h=v.getUint32(20); }
+  if(type==="jpeg" && buf[0]===0xff && buf[1]===0xd8) {
+    for(let j=2;j+8<buf.length;) {
+      if(buf[j++]!==0xff) continue;
+      while(buf[j]===0xff)j++;
+      const marker=buf[j++];
+      if(marker===0xda || marker===0xd9)break;
+      if(marker===0xd8 || marker===0x01 || (marker>=0xd0&&marker<=0xd7))continue;
+      if(j+2>buf.length)break;
+      const len=v.getUint16(j);
+      if(len<2||j+len>buf.length)break;
+      if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)&&len>=7){h=v.getUint16(j+3);w=v.getUint16(j+5);break;}
+      j+=len;
+    }
+  }
+  if(!w||!h||w>50000||h>50000)throw new Error("รูปที่ "+(index+1)+" มีข้อมูลขนาดไม่ถูกต้อง");
+  return {type,buf,w,h,index,id:"rIdPhoto"+(index+1),name:"photo"+(index+1)+"."+type};
+}
+function photoDrawing(photo,maxW,maxH) {
+  const scale=Math.min(maxW/photo.w,maxH/photo.h),cx=Math.round(photo.w*scale),cy=Math.round(photo.h*scale);
+  const id=photo.index+2,label="ภาพที่ "+(photo.index+1);
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="${label}" descr="${label}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${label}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${photo.id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+}
+function photoAppendix(kind,data,photos) {
+  if(!photos.length)return "";
+  const title=kind==="repair"?"ภาพประกอบการแจ้งซ่อม":"ภาพประกอบการขอเตรียมสถานที่";
+  let html=p(run(title,true,36),{align:"center",after:100,keep:true}).replace("<w:pPr>","<w:pPr><w:pageBreakBefore/>");
+  html+=p(run("เลขที่ "+data.code+"  |  "+text(kind==="repair"?data.locationLabel:data.title)),{align:"center",after:150,keep:true});
+  const cols=photos.length<=2?1:2, maxW=(cols===1?14.6:7.1)*360000, maxH=(photos.length===1?18:cols===1?8.6:7.1)*360000;
+  function cell(photo) {
+    return `<w:tc><w:tcPr><w:tcW w:w="${9026/cols}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${photo?p(photoDrawing(photo,maxW,maxH),{align:"center",after:60,keep:true})+p(run("ภาพที่ "+thaiDigits(photo.index+1)),{align:"center",after:160}):p(run(""))}</w:tc>`;
+  }
+  let rows="";
+  for(let i=0;i<photos.length;i+=cols)rows+=`<w:tr><w:trPr><w:cantSplit/></w:trPr>${Array.from({length:cols},(_,j)=>cell(photos[i+j])).join("")}</w:tr>`;
+  return html+`<w:tbl><w:tblPr><w:tblW w:w="9026" w:type="dxa"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${Array.from({length:cols},()=>`<w:gridCol w:w="${9026/cols}"/>`).join("")}</w:tblGrid>${rows}</w:tbl>`;
+}
+function documentXml(kind,data,photos) {
   if (!["repair","event"].includes(kind)) throw new Error("ประเภทเอกสารไม่ถูกต้อง");
   const isRepair=kind==="repair";
   const code=String(data.code||"");
@@ -65,7 +111,7 @@ function documentXml(kind,data) {
     p(run("ที่  ",true)+run("..............................")+run("             วันที่  ",true)+run(formatDate(data.createdAt||data.createdOn)),{border:true}),
     p(run("เรื่อง   ",true)+run(subject),{border:true}),
     p(run("เรียน   ",true)+run("ผู้อำนวยการ"+SCHOOL)),
-    p(run("สิ่งที่แนบมา   ",true)+run((data.photos||[]).some(v=>!v.kind||v.kind==="before")?"ภาพประกอบในระบบ (ไม่ได้แนบในไฟล์นี้)":"-")),
+    p(run("สิ่งที่แนบมา   ",true)+run(photos.length?"ภาพประกอบ จำนวน "+thaiDigits(photos.length)+" ภาพ (หน้าถัดไป)":"-")),
   ];
   if (isRepair) {
     parts.push(p(run(`ตามที่ข้าพเจ้า ${name} ได้แจ้งซ่อมอาคารสถานที่และครุภัณฑ์ ณ ${text(data.locationLabel)} รายการ ${text(data.itemLabel)} (หมวด ${text(data.categoryLabel)}) เนื่องจาก ${text(data.description)}`),{first:720,align:"thaiDistribute"}));
@@ -80,7 +126,7 @@ function documentXml(kind,data) {
     if(data.extraItems) parts.push(p(run("รายละเอียดเพิ่มเติม: " + data.extraItems),{first:720}));
   }
   parts.push(p(run("จึงเรียนมาเพื่อโปรดทราบและพิจารณาอนุมัติ"),{first:720,before:40,keep:true}));
-  parts.push(signature(name,"ตำแหน่ง ครู",true),opinion("รองผู้อำนวยการ"+SCHOOL),opinion("ผู้อำนวยการ"+SCHOOL));
+  parts.push(signature(name,"ตำแหน่ง ครู",true),opinion("รองผู้อำนวยการ"+SCHOOL),opinion("ผู้อำนวยการ"+SCHOOL),photoAppendix(kind,data,photos));
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${parts.join("")}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="426" w:right="1440" w:bottom="284" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/><w:cols w:space="708"/><w:docGrid w:linePitch="360"/></w:sectPr></w:body></w:document>`;
 }
 
@@ -109,14 +155,33 @@ function zip(entries) {
   v.setUint32(0,0x06054b50,true);v.setUint16(8,entries.length,true);v.setUint16(10,entries.length,true);v.setUint32(12,centralSize,true);v.setUint32(16,offset,true);
   return new Blob([...chunks,...central,end],{type:mime});
 }
+function stored(name, data) { const buf=typeof data==="string"?bytes(data):data;return {name,data:buf,size:buf.length,crc:crc32(buf),method:0}; }
+const CT = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/></Types>`;
+function docRels(photos) {
+  const types=[["rId2","numbering","numbering.xml"],["rId3","styles","styles.xml"],["rId6","image","media/image1.png"],["rId9","fontTable","fontTable.xml"],["rId10","theme","theme/theme1.xml"],...photos.map(photo=>[photo.id,"image","media/"+photo.name])];
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${types.map(([id,type,target])=>`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`).join("")}</Relationships>`;
+}
 export function createMemo(kind,data) {
-  const xml=bytes(documentXml(kind,data));
-  const entries=templateParts.map(([name,b64,size,crc])=>({name,data:from64(b64),size,crc,method:8}));
-  entries.push({name:"word/document.xml",data:xml,size:xml.length,crc:crc32(xml),method:0});
+  const photos=submittedPhotos(kind,data).map(readPhoto);
+  const entries=templateParts.filter(([name])=>!["[Content_Types].xml","word/_rels/document.xml.rels"].includes(name)).map(([name,b64,size,crc])=>({name,data:from64(b64),size,crc,method:8}));
+  entries.push(stored("[Content_Types].xml",CT),stored("word/_rels/document.xml.rels",docRels(photos)),stored("word/document.xml",documentXml(kind,data,photos)));
+  for(const photo of photos)entries.push(stored("word/media/"+photo.name,photo.buf));
   return zip(entries);
 }
-export function downloadMemo(kind,data) {
-  const file=createMemo(kind,data),url=URL.createObjectURL(file);
+async function normalizeWebp(photo) {
+  const url=String(photo.url||photo.dataUrl||"");
+  if(!url.startsWith("data:image/webp;base64,"))return photo;
+  const bitmap=await createImageBitmap(new Blob([from64(url.split(",")[1])],{type:"image/webp"}));
+  try {
+    const canvas=document.createElement("canvas");
+    canvas.width=bitmap.width;canvas.height=bitmap.height;
+    const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0);
+    return {...photo,url:canvas.toDataURL("image/jpeg",0.9)};
+  } finally { bitmap.close(); }
+}
+export async function downloadMemo(kind,data) {
+  const photos=await Promise.all(submittedPhotos(kind,data).map(normalizeWebp));
+  const file=createMemo(kind,{...data,photos}),url=URL.createObjectURL(file);
   const a=document.createElement("a");
   a.href=url;a.download=`memo-${data.code}.docx`;
   document.body.appendChild(a);a.click();a.remove();
