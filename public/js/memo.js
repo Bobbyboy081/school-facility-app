@@ -46,11 +46,11 @@ function signature(name, role, courtesy=false) {
     + p(run("(" + (name || "........................................................") + ")"),{align:"right",after:0,keep:true})
     + p(run(role),{align:"right",after:80});
 }
-function opinion(role) {
+function opinion(role, name) {
   return p(run("ความเห็นของ"+role,true),{before:100,keep:true})
     + p(run("............................................................................................................"),{keep:true})
     + p(run("............................................................................................................"),{keep:true})
-    + signature("",role);
+    + signature(name,role);
 }
 function submittedPhotos(kind, data) {
   return (Array.isArray(data.photos) ? data.photos : []).filter(photo =>
@@ -126,7 +126,7 @@ function documentXml(kind,data,photos) {
     if(data.extraItems) parts.push(p(run("รายละเอียดเพิ่มเติม: " + data.extraItems),{first:720}));
   }
   parts.push(p(run("จึงเรียนมาเพื่อโปรดทราบและพิจารณาอนุมัติ"),{first:720,before:40,keep:true}));
-  parts.push(signature(name,"ตำแหน่ง ครู",true),opinion("รองผู้อำนวยการ"+SCHOOL),opinion("ผู้อำนวยการ"+SCHOOL),photoAppendix(kind,data,photos));
+  parts.push(signature(name,"ตำแหน่ง ครู",true),opinion("รองผู้อำนวยการ"+SCHOOL,"นางอภิชญา หนูทวี"),opinion("ผู้อำนวยการ"+SCHOOL,"นางสาวพิไลวรรณ แตงขาว"),photoAppendix(kind,data,photos));
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${parts.join("")}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="426" w:right="1440" w:bottom="284" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/><w:cols w:space="708"/><w:docGrid w:linePitch="360"/></w:sectPr></w:body></w:document>`;
 }
 
