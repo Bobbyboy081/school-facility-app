@@ -169,25 +169,27 @@ function current(path, href) {
 }
 
 function pageHome() {
-  return `<section class="page-head">
+  return `<section class="home-hero">
       <h1>แจ้งซ่อมและขอจัดสถานที่</h1>
-      <p class="lead">สำหรับครูและบุคลากร โรงเรียนอนุบาลเคหะบางพลี ไม่ต้องเข้าสู่ระบบ ส่งเรื่องแล้วติดตามสถานะได้ทันที</p>
+      <p class="lead">บริการสำหรับครูและบุคลากร โรงเรียนอนุบาลเคหะบางพลี แจ้งเรื่องได้โดยไม่ต้องเข้าสู่ระบบ และติดตามความคืบหน้าได้ตลอดเวลา</p>
     </section>
     <div class="home-grid">
       <a class="action-card" data-nav href="/repair">
-        <span class="kicker">ฝ่ายอาคารสถานที่</span>
+        <span class="service-icon" aria-hidden="true">${iconWrench()}</span>
         <strong>แจ้งซ่อมอาคารและครุภัณฑ์</strong>
-        <p>แจ้งหลอดไฟ แอร์ ประตู ประปา หรืออุปกรณ์ที่ชำรุด พร้อมรูปถ่ายหน้างาน แล้วติดตามคิวซ่อมได้จากเลขที่ใบงาน</p>
+        <p>แจ้งอุปกรณ์ชำรุด ไฟฟ้า แอร์ ประปา หรืออาคาร พร้อมแนบรูปถ่ายหน้างาน</p>
+        <span class="action-next">สร้างใบแจ้งซ่อม <span aria-hidden="true">→</span></span>
       </a>
       <a class="action-card event" data-nav href="/event">
-        <span class="kicker">ขอความช่วยเหลือจัดงาน</span>
+        <span class="service-icon" aria-hidden="true">${iconFlag()}</span>
         <strong>ขอเตรียมสถานที่จัดงาน</strong>
-        <p>แจ้งวัน เวลา สถานที่ และรายการโต๊ะ เก้าอี้ ธง เครื่องเสียง พร้อมคำเตือนหากสถานที่นั้นมีงานอื่นอยู่แล้ว</p>
+        <p>ระบุวัน เวลา สถานที่ และอุปกรณ์ที่ต้องใช้ พร้อมตรวจสอบคิวการใช้สถานที่</p>
+        <span class="action-next">ส่งคำขอจัดสถานที่ <span aria-hidden="true">→</span></span>
       </a>
     </div>
     <div class="minor-links">
-      <a class="btn ghost" data-nav href="/track">ติดตามสถานะใบงาน</a>
-      <a class="btn ghost" data-nav href="/calendar">ดูปฏิทินการใช้สถานที่</a>
+      <a class="btn ghost" data-nav href="/track">${iconSearch()} <span>ติดตามสถานะใบงาน</span><span aria-hidden="true" style="flex:0">→</span></a>
+      <a class="btn ghost" data-nav href="/calendar">${iconGrid()} <span>ปฏิทินการใช้สถานที่</span><span aria-hidden="true" style="flex:0">→</span></a>
     </div>
     <p class="site-foot">ฝ่ายอาคารสถานที่ · โรงเรียนอนุบาลเคหะบางพลี (๑๐ ปี สปช.)</p>`;
 }
@@ -812,7 +814,7 @@ async function pagePrintEvent(code) {
 
 function loginCard() {
   return `<section class="card" style="max-width:460px;margin:24px auto"><h1>เข้าสู่ระบบฝ่ายอาคาร</h1>
-    <p class="lead">สำหรับเจ้าหน้าที่อาคารสถานที่เท่านั้น ระบบที่ยังไม่เปลี่ยนรหัสจะใช้รหัสเริ่มต้น admin1234 และจะเตือนให้เปลี่ยนทันทีหลังเข้าสู่ระบบ</p>
+    <p class="lead">สำหรับเจ้าหน้าที่อาคารสถานที่เท่านั้น กรุณาเข้าสู่ระบบด้วยรหัสผ่านของผู้ดูแล</p>
     <form id="login-form">
       <label class="field"><span>รหัสผ่าน</span><input type="password" name="password" autocomplete="current-password" required></label>
       ${state.formError ? `<p class="error" role="alert">${esc(state.formError)}</p>` : ""}
