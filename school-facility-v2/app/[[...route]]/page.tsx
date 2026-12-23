@@ -1,2 +1,4 @@
-import Facility from '../facility';
-export default function Page(){return <Facility/>}
+import Facility from "../facility";
+export default function Page() {
+  return <Facility />;
+}
